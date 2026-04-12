@@ -42,3 +42,18 @@ dashmap = "5.5"
 
 # Async streams
 async-stream = "0.3"
+
+# Async traits
+async-trait = "0.1"
+
+# Time handling
+chrono = { version = "0.4", features = ["serde"] }
+
+# Dynamic library loading for C++ FFI
+libloading = "0.8"
+
+# Regular expressions for code analysis
+regex = "1.10"
+
+# UUID generation
+uuid = { version = "1.0", features = ["v4"] }

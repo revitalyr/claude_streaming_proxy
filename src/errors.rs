@@ -30,6 +30,9 @@ pub enum AppError {
 
     #[error("JSON serialization error: {0}")]
     Json(#[from] serde_json::Error),
+
+    #[error("IO error: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 /// Convert AppError into an Axum HTTP response automatically.
@@ -51,6 +54,7 @@ impl IntoResponse for AppError {
             AppError::StreamError(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg.clone()),
             AppError::Http(e) => (StatusCode::BAD_GATEWAY, e.to_string()),
             AppError::Json(e) => (StatusCode::BAD_REQUEST, e.to_string()),
+            AppError::Io(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
         };
 
         tracing::error!(error = %self, status = %status, "Request failed");

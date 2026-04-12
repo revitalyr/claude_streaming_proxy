@@ -33,14 +33,19 @@ pub mod claude_client;
 pub mod errors;
 pub mod handlers;
 pub mod rate_limiter;
+pub mod traits;
+// pub mod plugins;  // Temporarily disabled due to compilation issues
+// pub mod providers;  // Temporarily disabled due to compilation issues
+// pub mod ffi;  // Temporarily disabled due to compilation issues
+// pub mod enhanced_proxy;  // Temporarily disabled due to compilation issues
+pub mod simple_plugins;
 
 use crate::{
     claude_client::ClaudeClient,
     handlers::{chat, health, stream_chat},
-    rate_limiter::RateLimiter,
 };
 use axum::{routing::get, routing::post, Router};
-use std::{net::SocketAddr, time::Duration};
+use std::net::SocketAddr;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
