@@ -1,6 +1,6 @@
 //! Ollama Concept Demo
 //! 
-//! This example demonstrates the concepts and architecture
+//! This example demonstrates concepts and architecture
 //! for Ollama integration without requiring external dependencies.
 
 use std::collections::HashMap;
@@ -12,6 +12,12 @@ use std::time::Duration;
 struct Message {
     role: String,
     content: String,
+}
+
+impl Message {
+    fn contains(&self, pattern: &str) -> bool {
+        self.content.contains(pattern)
+    }
 }
 
 // Ollama provider interface
@@ -169,19 +175,19 @@ impl Plugin for RustOptimizerPlugin {
         }
         
         if content.contains("clone()") {
-            content.push_str("\n[Rust Optimization]: Avoid unnecessary cloning, use references instead");
+            content.push_str("\n\n[Rust Optimization]: Avoid unnecessary cloning, use references instead");
         }
         
         if content.contains("unsafe") {
-            content.push_str("\n[Rust Optimization]: Minimize unsafe code, ensure all invariants are checked");
+            content.push_str("\n\n[Rust Optimization]: Minimize unsafe code, ensure all invariants are checked");
         }
         
         if content.contains(".unwrap()") {
-            content.push_str("\n[Rust Optimization]: Replace unwrap() with proper error handling");
+            content.push_str("\n\n[Rust Optimization]: Replace unwrap() with proper error handling");
         }
 
         if content.contains("HashMap::new()") && content.contains(".insert(") {
-            content.push_str("\n[Rust Optimization]: Consider using HashMap::with_capacity() when size is known");
+            content.push_str("\n\n[Rust Optimization]: Consider using HashMap::with_capacity() when size is known");
         }
 
         Message {
@@ -191,11 +197,11 @@ impl Plugin for RustOptimizerPlugin {
     }
 
     fn should_handle(&self, message: &Message) -> bool {
-        message.content.contains("rust") || 
-        message.content.contains("Rust") ||
-        message.content.contains("```rust") ||
-        message.content.contains("fn ") ||
-        message.content.contains("let mut")
+        message.contains("rust") || 
+        message.contains("Rust") ||
+        message.contains("```rust") ||
+        message.contains("fn ") ||
+        message.contains("let mut")
     }
 }
 
@@ -240,10 +246,10 @@ impl Plugin for CppAnalyzerPlugin {
     }
 
     fn should_handle(&self, message: &Message) -> bool {
-        message.content.contains("cpp") || 
-        message.content.contains("C++") ||
-        message.content.contains("```cpp") ||
-        message.content.contains("std::")
+        message.contains("cpp") || 
+        message.contains("C++") ||
+        message.contains("```cpp") ||
+        message.contains("std::")
     }
 }
 
@@ -284,11 +290,11 @@ impl Plugin for PythonHelperPlugin {
     }
 
     fn should_handle(&self, message: &Message) -> bool {
-        message.content.contains("python") || 
-        message.content.contains("Python") ||
-        message.content.contains("```python") ||
-        message.content.contains("def ") ||
-        message.content.contains("import ")
+        message.contains("python") || 
+        message.contains("Python") ||
+        message.contains("```python") ||
+        message.contains("def ") ||
+        message.contains("import ")
     }
 }
 
@@ -402,8 +408,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     demo_model_listing(&registry)?;
     demo_chat_with_plugins(&registry, &plugin_manager)?;
     demo_streaming(&registry)?;
-    demo_provider_switching(&registry)?;
-    demo_plugin_management(&plugin_manager)?;
+    demo_provider_switching(&mut registry)?;
+    demo_plugin_management(&mut plugin_manager)?;
 
     println!("\n=== Architecture Demo Complete ===");
     println!("Ollama provider architecture demonstrated:");
@@ -555,7 +561,7 @@ fn demo_plugin_management(plugin_manager: &mut PluginManager) -> Result<(), Box<
     // Test plugin-specific processing
     let test_messages = vec![
         ("Rust", "```rust\nlet mut v = Vec::new();\nv.push(1);\n```"),
-        ("C++", "```cpp\nint* p = new int(42);\n```"),
+        ("C++", "```cpp\nint* p = new int(42);\ndelete p;\n```"),
         ("Python", "```python\nimport *\nprint('hello')\n```"),
         ("Generic", "Hello, world!"),
     ];
