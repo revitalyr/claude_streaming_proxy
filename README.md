@@ -68,6 +68,31 @@ Standard Rust ownership guarantees: no `unsafe`, no manual `free`, no dangling r
 Query param `?client_id=<id>` enables per-client limiting (defaults to `"anonymous"`).
 Current limits: **20 req/min** per client, **50 concurrent** globally.
 
+## 🦀 Local AI (Ollama) Integration
+
+For local AI model support without cloud dependencies:
+
+### Ollama Setup
+```bash
+# Install Ollama
+curl -fsSL https://ollama.ai/install.sh | sh
+
+# Pull a model
+ollama pull llama2
+
+# Start server
+ollama serve
+```
+
+### Real Ollama Demo
+```bash
+# Run the real Ollama integration example
+cargo run --example ollama_demo
+
+# This connects to actual Ollama server at localhost:11434
+# Supports model listing, chat, streaming, and plugin integration
+```
+
 ## Usage
 
 ```bash
