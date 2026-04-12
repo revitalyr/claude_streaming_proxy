@@ -1,20 +1,17 @@
 use crate::{
-    claude_client::{ClaudeClient, Message},
+    claude_client::Message,
     errors::{AppError, Result},
-    rate_limiter::RateLimiter,
     AppState,
 };
 use axum::{
     extract::{Query, State},
-    http::header,
-    response::{IntoResponse, Response, Sse},
+    response::{Sse},
     Json,
 };
 use axum::response::sse::Event;
-use futures::StreamExt;
+use futures::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
-use tokio_stream::wrappers::ReceiverStream;
 
 // ── Request / Response schemas ────────────────────────────────────────────────
 
@@ -100,12 +97,15 @@ pub async fn stream_chat(
     );
 
     // 4. Build the text-delta stream from Claude.
-    let delta_stream = state
-        .claude_client
-        .stream_chat(&req.messages, req.system.as_deref(), req.max_tokens);
-
-    // 5. Map each delta (or error) into an SSE Event.
-    //    `[DONE]` is sent as a final event so clients know the stream is complete.
+    let messages = req.messages;
+    let system = req.system;
+    let claude_client = state.claude_client;
+    let max_tokens = req.max_tokens;
+    
+    // 5. Create the stream and handle errors
+    let delta_stream = claude_client.clone().stream_chat(messages, system, max_tokens);
+    
+    // 6. Map each delta (or error) into an SSE Event and add completion event
     let sse_stream = delta_stream
         .map(|result| match result {
             Ok(text) => Event::default().data(text),
@@ -114,7 +114,7 @@ pub async fn stream_chat(
                 Event::default().event("error").data(e.to_string())
             }
         })
-        .chain(futures::stream::once(async {
+        .chain(stream::once(async {
             Event::default().event("done").data("[DONE]")
         }))
         .map(Ok::<Event, Infallible>);
@@ -146,9 +146,15 @@ pub async fn chat(
 
     // Collect all deltas into a single string.
     let mut full_text = String::new();
-    let mut delta_stream = state
-        .claude_client
-        .stream_chat(&req.messages, req.system.as_deref(), req.max_tokens);
+    let messages = req.messages;
+    let system = req.system;
+    let claude_client = state.claude_client;
+    let max_tokens = req.max_tokens;
+    
+    let delta_stream = claude_client.clone().stream_chat(messages, system, max_tokens);
+    
+    use futures::StreamExt;
+    let mut delta_stream = Box::pin(delta_stream);
 
     while let Some(result) = delta_stream.next().await {
         match result {
@@ -166,6 +172,7 @@ pub async fn chat(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::claude_client::ClaudeClient;
 
     #[test]
     fn default_max_tokens_is_1024() {

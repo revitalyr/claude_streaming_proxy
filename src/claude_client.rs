@@ -21,9 +21,9 @@ struct ClaudeRequest<'a> {
     model: &'a str,
     max_tokens: u32,
     stream: bool,
-    messages: &'a [Message],
+    messages: Vec<Message>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    system: Option<&'a str>,
+    system: Option<String>,
 }
 
 /// A single parsed SSE chunk from Claude's streaming API.
@@ -93,12 +93,12 @@ impl ClaudeClient {
     ///
     /// The stream yields `Result<String>` — each `Ok` item is an incremental text
     /// chunk ready to be forwarded to the client via SSE.
-    pub fn stream_chat<'a>(
-        &'a self,
-        messages: &'a [Message],
-        system: Option<&'a str>,
+    pub fn stream_chat(
+        self,
+        messages: Vec<Message>,
+        system: Option<String>,
         max_tokens: u32,
-    ) -> impl Stream<Item = Result<String>> + 'a {
+    ) -> impl Stream<Item = Result<String>> {
         async_stream::try_stream! {
             let body = ClaudeRequest {
                 model: &self.model,

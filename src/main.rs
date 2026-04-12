@@ -9,9 +9,10 @@ use crate::{
     rate_limiter::RateLimiter,
 };
 use axum::{routing::get, routing::post, Router};
-use std::{env, net::SocketAddr, sync::Arc, time::Duration};
+use std::{env, net::SocketAddr, time::Duration};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
+use claude_streaming_proxy::ProxyConfig;
 
 // ── Shared application state ──────────────────────────────────────────────────
 
@@ -56,12 +57,6 @@ fn spawn_cleanup_task(limiter: RateLimiter) {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // Initialise structured logging. RUST_LOG env var controls verbosity.
-    tracing_subscriber::registry()
-        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .with(tracing_subscriber::fmt::layer())
-        .init();
-
     let api_key = env::var("ANTHROPIC_API_KEY")
         .expect("ANTHROPIC_API_KEY environment variable must be set");
 
@@ -70,22 +65,13 @@ async fn main() -> anyhow::Result<()> {
         .and_then(|p| p.parse().ok())
         .unwrap_or(3000);
 
-    // Rate limiter: 20 req/min per client, max 50 concurrent requests globally.
-    let rate_limiter = RateLimiter::new(20, 60, 50);
-    spawn_cleanup_task(rate_limiter.clone());
+    let config = ProxyConfig::builder()
+        .api_key(api_key)
+        .port(port)
+        .build()?;
 
-    let state = AppState {
-        claude_client: ClaudeClient::new(api_key),
-        rate_limiter,
-    };
-
-    let router = build_router(state);
-    let addr = SocketAddr::from(([0, 0, 0, 0], port));
-
-    tracing::info!("Listening on {addr}");
-
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, router).await?;
+    let proxy = claude_streaming_proxy::ClaudeProxy::new(config);
+    proxy.serve().await?;
 
     Ok(())
 }
@@ -97,7 +83,7 @@ mod tests {
         body::Body,
         http::{Request, StatusCode},
     };
-    use tower::ServiceExt; // for `oneshot`
+    use tower::util::ServiceExt; // for `oneshot`
 
     fn test_state() -> AppState {
         AppState {
@@ -114,7 +100,7 @@ mod tests {
             .body(Body::empty())
             .unwrap();
 
-        let resp = app.oneshot(req).await.unwrap();
+        let resp: axum::response::Response = app.oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
     }
 
@@ -126,7 +112,7 @@ mod tests {
             .body(Body::empty())
             .unwrap();
 
-        let resp = app.oneshot(req).await.unwrap();
+        let resp: axum::response::Response = app.oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     }
 
@@ -140,7 +126,7 @@ mod tests {
             .body(Body::from(r#"{"messages":[]}"#))
             .unwrap();
 
-        let resp = app.oneshot(req).await.unwrap();
+        let resp: axum::response::Response = app.oneshot(req).await.unwrap();
         // 422 Unprocessable Entity from our InvalidRequest error
         assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
     }
