@@ -35,10 +35,11 @@ pub mod handlers;
 pub mod rate_limiter;
 pub mod traits;
 // pub mod plugins;  // Temporarily disabled due to compilation issues
-// pub mod providers;  // Temporarily disabled due to compilation issues
+pub mod providers;
 // pub mod ffi;  // Temporarily disabled due to compilation issues
 // pub mod enhanced_proxy;  // Temporarily disabled due to compilation issues
 pub mod simple_plugins;
+pub mod ollama_provider;
 
 use crate::{
     claude_client::ClaudeClient,

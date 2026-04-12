@@ -39,7 +39,7 @@ impl AIProvider for ClaudeProvider {
         system: Option<&str>,
         max_tokens: u32,
         context: &PluginContext,
-    ) -> Result<Pin<Box<dyn Stream<Item = Result<StreamChunk>> + Send>>, ProviderError> {
+    ) -> Result<Pin<Box<dyn Stream<Item = std::result::Result<StreamChunk, ProviderError>> + Send>>, ProviderError> {
         // Convert our Message type to the client's Message type
         let client_messages: Vec<crate::claude_client::Message> = messages
             .iter()
@@ -111,7 +111,7 @@ impl AIProvider for OpenAIProvider {
         system: Option<&str>,
         max_tokens: u32,
         context: &PluginContext,
-    ) -> Result<Pin<Box<dyn Stream<Item = Result<StreamChunk>> + Send>>, ProviderError> {
+    ) -> Result<Pin<Box<dyn Stream<Item = std::result::Result<StreamChunk, ProviderError>> + Send>>, ProviderError> {
         // Placeholder implementation
         Err(ProviderError::Configuration("OpenAI provider not implemented".to_string()))
     }
@@ -139,6 +139,14 @@ impl ProviderFactory {
 
     pub fn create_openai(api_key: String, model: String) -> Arc<dyn AIProvider> {
         Arc::new(OpenAIProvider::new(api_key, model))
+    }
+
+    pub fn create_ollama(model: String) -> Arc<dyn AIProvider> {
+        crate::ollama_provider::OllamaProviderFactory::create_default(&model)
+    }
+
+    pub async fn create_ollama_with_health_check(model: String) -> Result<Arc<dyn AIProvider>, ProviderError> {
+        crate::ollama_provider::OllamaProviderFactory::create_with_health_check(&model).await
     }
 
     pub fn create_from_config(
@@ -171,6 +179,22 @@ impl ProviderFactory {
                     .to_string();
 
                 Ok(Self::create_openai(api_key, model))
+            }
+            "ollama" => {
+                let model = config.get("model")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("llama2")
+                    .to_string();
+
+                let base_url = config.get("base_url")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("http://localhost:11434")
+                    .to_string();
+
+                let ollama_config = crate::ollama_provider::OllamaConfig::new(model)
+                    .base_url(base_url);
+
+                Ok(Arc::new(crate::ollama_provider::OllamaProvider::new(ollama_config)))
             }
             _ => Err(ProviderError::Configuration(format!("Unknown provider: {}", provider_type))),
         }

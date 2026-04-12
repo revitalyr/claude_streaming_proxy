@@ -26,11 +26,10 @@ impl SimplePluginManager {
             _ => return Err(PluginError::NotFound(plugin_path.to_string())),
         };
         
-        // Initialize the plugin
-        {
-            let plugin_mut: &mut dyn Plugin = &mut *plugin;
-            plugin_mut.initialize(serde_json::json!({}))?;
-        }
+        // Initialize the plugin by casting to Plugin trait
+        let plugin_ptr = &mut *plugin as *mut Box<dyn MessagePlugin> as *mut dyn Plugin;
+        let plugin_ref = unsafe { &mut *plugin_ptr };
+        plugin_ref.initialize(serde_json::json!({}))?;
         
         let name = plugin.metadata().name.clone();
         self.plugins.insert(name, plugin);
