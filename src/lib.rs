@@ -30,6 +30,7 @@
 //! ```
 
 pub mod claude_client;
+pub mod config;
 pub mod errors;
 pub mod handlers;
 pub mod rate_limiter;

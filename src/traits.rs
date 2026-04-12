@@ -46,13 +46,13 @@ pub struct PluginContext {
 #[async_trait]
 pub trait AIProvider: Send + Sync {
     /// Stream chat completion
-    async fn stream_chat(
+    async fn stream_chat<'life0>(
         &self,
         messages: &[Message],
         system: Option<&str>,
         max_tokens: u32,
-        context: &PluginContext,
-    ) -> Result<Pin<Box<dyn Stream<Item = std::result::Result<StreamChunk, ProviderError>> + Send>>, ProviderError>;
+        context: &'life0 PluginContext,
+    ) -> Result<Pin<Box<dyn Stream<Item = std::result::Result<StreamChunk, ProviderError>> + Send + 'life0>>, ProviderError>;
 
     /// Get provider capabilities
     fn capabilities(&self) -> Vec<String>;
@@ -116,7 +116,7 @@ pub trait MessagePlugin: Send + Sync {
     fn metadata(&self) -> PluginMetadata;
 
     /// Check if plugin should handle this request
-    fn should_handle(&self, context: &PluginContext) -> bool {
+    fn should_handle(&self, _context: &PluginContext) -> bool {
         true
     }
 }

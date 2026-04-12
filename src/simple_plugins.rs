@@ -20,16 +20,14 @@ impl SimplePluginManager {
     }
 
     pub async fn load_plugin(&mut self, plugin_path: &str) -> Result<(), PluginError> {
-        let mut plugin: Box<dyn MessagePlugin> = match plugin_path {
+        let mut plugin: Box<dyn Plugin> = match plugin_path {
             "rust_optimizer" => Box::new(RustOptimizerPlugin::new()),
             "cpp_analyzer" => Box::new(CppAnalyzerPlugin::new()),
             _ => return Err(PluginError::NotFound(plugin_path.to_string())),
         };
         
-        // Initialize the plugin by casting to Plugin trait
-        let plugin_ptr = &mut *plugin as *mut Box<dyn MessagePlugin> as *mut dyn Plugin;
-        let plugin_ref = unsafe { &mut *plugin_ptr };
-        plugin_ref.initialize(serde_json::json!({}))?;
+        // Initialize the plugin using the Plugin trait
+        plugin.initialize(serde_json::json!({}))?;
         
         let name = plugin.metadata().name.clone();
         self.plugins.insert(name, plugin);
@@ -52,7 +50,7 @@ impl SimplePluginManager {
     pub async fn process_messages(
         &self,
         messages: Vec<Message>,
-        context: &PluginContext,
+        _context: &PluginContext,
     ) -> Result<Vec<Message>, PluginError> {
         let mut processed = messages;
         
@@ -141,7 +139,7 @@ impl MessagePlugin for RustOptimizerPlugin {
     async fn process_input(
         &self,
         messages: Vec<Message>,
-        context: &PluginContext,
+        _context: &PluginContext,
     ) -> Result<Vec<Message>, PluginError> {
         if !self.initialized {
             return Err(PluginError::Execution("Plugin not initialized".to_string()));
@@ -165,7 +163,7 @@ impl MessagePlugin for RustOptimizerPlugin {
     async fn process_output(
         &self,
         chunk: StreamChunk,
-        _context: &PluginContext,
+        __context: &PluginContext,
     ) -> Result<StreamChunk, PluginError> {
         Ok(chunk)
     }
@@ -257,7 +255,7 @@ impl MessagePlugin for CppAnalyzerPlugin {
     async fn process_input(
         &self,
         messages: Vec<Message>,
-        context: &PluginContext,
+        _context: &PluginContext,
     ) -> Result<Vec<Message>, PluginError> {
         if !self.initialized {
             return Err(PluginError::Execution("Plugin not initialized".to_string()));
@@ -281,7 +279,7 @@ impl MessagePlugin for CppAnalyzerPlugin {
     async fn process_output(
         &self,
         chunk: StreamChunk,
-        _context: &PluginContext,
+        __context: &PluginContext,
     ) -> Result<StreamChunk, PluginError> {
         Ok(chunk)
     }

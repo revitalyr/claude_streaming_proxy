@@ -57,3 +57,6 @@ regex = "1.10"
 
 # UUID generation
 uuid = { version = "1.0", features = ["v4"] }
+
+# Configuration file support
+toml = "0.8"

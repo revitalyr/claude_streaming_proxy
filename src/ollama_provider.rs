@@ -222,8 +222,6 @@ impl AIProvider for OllamaProvider {
     async fn stream_chat(
         &self,
         messages: &[Message],
-        system: Option<&str>,
-        max_tokens: u32,
         context: &PluginContext,
     ) -> Result<Pin<Box<dyn Stream<Item = std::result::Result<StreamChunk, ProviderError>> + Send + 'static>>, ProviderError> {
         // Convert messages to Ollama format

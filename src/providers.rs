@@ -36,10 +36,8 @@ impl AIProvider for ClaudeProvider {
     async fn stream_chat(
         &self,
         messages: &[Message],
-        system: Option<&str>,
-        max_tokens: u32,
         context: &PluginContext,
-    ) -> Result<Pin<Box<dyn Stream<Item = std::result::Result<StreamChunk, ProviderError>> + Send>>, ProviderError> {
+    ) -> Result<Pin<Box<dyn Stream<Item = std::result::Result<StreamChunk, ProviderError>> + Send + 'static>>, ProviderError> {
         // Convert our Message type to the client's Message type
         let client_messages: Vec<crate::claude_client::Message> = messages
             .iter()
@@ -51,8 +49,6 @@ impl AIProvider for ClaudeProvider {
 
         let stream = self.client.clone().stream_chat(
             client_messages,
-            system.map(|s| s.to_string()),
-            max_tokens,
         );
 
         let mapped_stream = stream.map(|result| match result {
@@ -108,10 +104,8 @@ impl AIProvider for OpenAIProvider {
     async fn stream_chat(
         &self,
         messages: &[Message],
-        system: Option<&str>,
-        max_tokens: u32,
         context: &PluginContext,
-    ) -> Result<Pin<Box<dyn Stream<Item = std::result::Result<StreamChunk, ProviderError>> + Send>>, ProviderError> {
+    ) -> Result<Pin<Box<dyn Stream<Item = std::result::Result<StreamChunk, ProviderError>> + Send + 'static>>, ProviderError> {
         // Placeholder implementation
         Err(ProviderError::Configuration("OpenAI provider not implemented".to_string()))
     }

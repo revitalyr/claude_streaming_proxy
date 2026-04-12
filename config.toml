@@ -1,0 +1,98 @@
+# Claude Streaming Proxy Configuration
+# 
+# This file contains configuration for different AI providers
+# Supports Claude, OpenAI, and Ollama providers
+
+[providers.claude]
+# Anthropic Claude API Configuration
+api_key = "${ANTHROPIC_API_KEY}"
+model = "claude-sonnet-4-20250514"
+max_tokens = 4096
+timeout_seconds = 120
+base_url = "https://api.anthropic.com"
+
+[providers.openai]
+# OpenAI API Configuration
+api_key = "${OPENAI_API_KEY}"
+model = "gpt-4"
+max_tokens = 4096
+timeout_seconds = 120
+base_url = "https://api.openai.com/v1"
+
+[providers.ollama]
+# Ollama Local AI Configuration
+model = "llama2"
+base_url = "http://localhost:11434"
+timeout_seconds = 120
+stream = true
+
+# Available models (comma-separated)
+available_models = "llama2,llama2:7b,llama2:13b,mistral,mistral:7b,codellama,codellama:7b,vicuna,vicuna:7b,llama3:8b"
+
+# Model pulling configuration
+auto_pull_missing = true
+pull_timeout_seconds = 300
+
+[server]
+# Server Configuration
+host = "0.0.0.0"
+port = 3000
+workers = 4
+max_connections = 1000
+request_timeout_seconds = 60
+response_timeout_seconds = 120
+
+[rate_limiting]
+# Rate Limiting Configuration
+enabled = true
+requests_per_minute_per_client = 20
+max_concurrent_requests_global = 50
+cleanup_interval_seconds = 300
+ban_duration_seconds = 3600
+
+[plugins]
+# Plugin Configuration
+enabled = true
+auto_load = ["rust_optimizer", "cpp_analyzer"]
+plugin_directory = "plugins"
+max_plugins = 10
+
+[logging]
+# Logging Configuration
+level = "info"
+format = "json"
+file_path = "logs/proxy.log"
+max_file_size_mb = 100
+rotate_files = 5
+
+[security]
+# Security Configuration
+require_api_key = true
+allowed_origins = ["http://localhost:3000", "https://localhost:3000"]
+max_request_size_mb = 10
+enable_cors = true
+cors_max_age_seconds = 86400
+
+[monitoring]
+# Monitoring and Metrics
+enabled = true
+metrics_port = 9090
+health_check_interval_seconds = 30
+collect_metrics = true
+store_request_logs = false
+
+[features]
+# Feature Flags
+enable_streaming = true
+enable_blocking = true
+enable_plugins = true
+enable_multi_provider = true
+enable_health_checks = true
+enable_rate_limiting = true
+
+[development]
+# Development Configuration
+debug_mode = false
+hot_reload = true
+validate_responses = true
+mock_external_apis = false
