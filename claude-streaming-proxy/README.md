@@ -2,6 +2,12 @@
 
 A production-grade async streaming proxy built in Rust that forwards requests to the Anthropic Claude API with real-time Server-Sent Events (SSE) delivery.
 
+This proxy supports multiple providers:
+
+- **Claude (Anthropic)**
+- **OpenAI**
+- **Ollama (local / self-hosted)**
+
 ## Architecture Overview
 
 ```
@@ -71,9 +77,65 @@ Current limits: **20 req/min** per client, **50 concurrent** globally.
 ## Usage
 
 ```bash
+# Build
+cargo build --bin claude_streaming_proxy
+
+# Run (Claude)
 export ANTHROPIC_API_KEY=sk-ant-...
-export PORT=3000          # optional, defaults to 3000
-cargo run --bin server
+cargo run --bin claude_streaming_proxy -- --provider claude --port 3000
+```
+
+### CLI options
+
+- **`--provider`**: `claude` | `openai` | `ollama` (default: `claude`)
+- **`--api-key`**: optional for `ollama`, required for `claude` / `openai` (unless present in env/config)
+- **`--port`**: port to bind (default: `3000`)
+- **`--config`**: path to TOML config (default: `config.toml`)
+
+### Configuration loading precedence
+
+Values are resolved in this order (highest to lowest):
+
+- **Command line arguments**
+- **Environment variables**
+- **`config.toml`**
+- **Built-in defaults**
+
+### `config.toml` example (multi-provider)
+
+```toml
+[server]
+port = 3000
+
+[providers.claude]
+api_key = "${ANTHROPIC_API_KEY}"
+model = "claude-sonnet-4-20250514"
+base_url = "https://api.anthropic.com"
+timeout_seconds = 120
+max_tokens = 4096
+
+[providers.openai]
+api_key = "${OPENAI_API_KEY}"
+model = "gpt-4"
+base_url = "https://api.openai.com/v1"
+timeout_seconds = 120
+max_tokens = 4096
+
+[providers.ollama]
+model = "qwen2.5-coder:7b"
+base_url = "http://localhost:11434"
+timeout_seconds = 120
+max_tokens = 4096
+stream = true
+```
+
+## Ollama (local / self-hosted)
+
+Ollama does **not** require an API key by default.
+
+```bash
+# Run proxy using Ollama (no API key required)
+cargo run --bin claude_streaming_proxy -- --provider ollama --port 8000
 ```
 
 ### Stream a response

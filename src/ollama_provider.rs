@@ -19,6 +19,8 @@ pub struct OllamaConfig {
     pub model: String,
     pub timeout: Duration,
     pub stream: bool,
+    pub proxy_url: Option<String>,
+    pub api_key: Option<String>,
 }
 
 impl Default for OllamaConfig {
@@ -28,6 +30,8 @@ impl Default for OllamaConfig {
             model: "llama2".to_string(),
             timeout: Duration::from_secs(120),
             stream: true,
+            proxy_url: None,
+            api_key: None,
         }
     }
 }
@@ -52,6 +56,16 @@ impl OllamaConfig {
 
     pub fn stream(mut self, stream: bool) -> Self {
         self.stream = stream;
+        self
+    }
+
+    pub fn api_key(mut self, api_key: Option<String>) -> Self {
+        self.api_key = api_key;
+        self
+    }
+
+    pub fn proxy_url(mut self, url: Option<String>) -> Self {
+        self.proxy_url = url;
         self
     }
 }
@@ -92,12 +106,16 @@ struct OllamaOptions {
     #[serde(skip_serializing_if = "Option::is_none")]
     top_p: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    top_k: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     max_tokens: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stop: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     num_predict: Option<i32>,
 }
 
-/// Ollama streaming response
+/// Ollama streaming response structure
 #[derive(Debug, Deserialize)]
 struct OllamaResponse {
     model: String,
@@ -108,7 +126,7 @@ struct OllamaResponse {
     response: String,
 }
 
-/// Ollama response message
+/// Ollama response message structure
 #[derive(Debug, Deserialize)]
 struct OllamaResponseMessage {
     role: String,
@@ -116,6 +134,7 @@ struct OllamaResponseMessage {
 }
 
 /// Ollama AI provider implementation
+#[derive(Debug)]
 pub struct OllamaProvider {
     client: Client,
     config: OllamaConfig,
@@ -127,17 +146,39 @@ impl OllamaProvider {
         let metadata = ProviderMetadata {
             name: "Ollama".to_string(),
             model: config.model.clone(),
-            max_tokens: 4096, // Ollama doesn't have strict limits
+            max_tokens: 4096,
             supports_streaming: true,
         };
 
+        let mut builder = Client::builder()
+            .timeout(config.timeout);
+
+        if let Some(ref url) = config.proxy_url {
+            if let Ok(proxy) = reqwest::Proxy::all(url) {
+                builder = builder.proxy(proxy);
+            }
+        }
+
+        // Note: ClientBuilder doesn't have a header method
+        // Headers are set per-request, not on the client builder
+
         Self {
-            client: Client::builder()
-                .timeout(config.timeout)
-                .build()
-                .unwrap_or_else(|_| Client::new()),
+            client: builder.build().unwrap_or_else(|_| Client::new()),
             config,
             metadata,
+        }
+    }
+
+    pub fn with_api_key(self, api_key: String) -> Self {
+        let mut config = self.config;
+        config.api_key = Some(api_key);
+        
+        // Just update the config - client will be reused
+        // API key is stored for potential use in requests if needed
+        Self {
+            client: self.client,
+            config,
+            metadata: self.metadata,
         }
     }
 
@@ -224,23 +265,71 @@ impl AIProvider for OllamaProvider {
         messages: &[Message],
         context: &PluginContext,
     ) -> Result<Pin<Box<dyn Stream<Item = std::result::Result<StreamChunk, ProviderError>> + Send + 'static>>, ProviderError> {
-        // Convert messages to Ollama format
+        let mut system_parts = Vec::new();
         let ollama_messages: Vec<OllamaMessage> = messages
             .iter()
-            .map(OllamaMessage::from)
+            .filter_map(|m| {
+                if m.role == "system" {
+                    system_parts.push(m.content.clone());
+                    None
+                } else {
+                    Some(OllamaMessage::from(m))
+                }
+            })
             .collect();
+
+        let system_prompt = if system_parts.is_empty() {
+            None
+        } else {
+            Some(system_parts.join("\n\n"))
+        };
+
+        let temperature = context.metadata.get("temperature")
+            .and_then(|v| v.as_f64())
+            .map(|v| v as f32);
+
+        let top_p = context.metadata.get("top_p")
+            .and_then(|v| v.as_f64())
+            .map(|v| v as f32);
+
+        let top_k = context.metadata.get("top_k")
+            .and_then(|v| v.as_i64())
+            .map(|v| v as i32);
+
+        let max_tokens = context.metadata.get("max_tokens")
+            .and_then(|v| v.as_i64())
+            .map(|v| v as i32);
+
+        let stop = context.metadata.get("stop_sequences")
+            .and_then(|v| v.as_array())
+            .map(|arr| arr.iter().filter_map(|s| s.as_str().map(|string| string.to_string())).collect::<Vec<_>>());
+
+        tracing::info!(
+            provider = "ollama",
+            model = %self.config.model,
+            base_url = %self.config.base_url,
+            temp = ?temperature,
+            top_p = ?top_p,
+            top_k = ?top_k,
+            max_tokens = ?max_tokens,
+            stop = ?stop,
+            system_merged = %system_prompt.is_some(),
+            "Sending request to Ollama"
+        );
 
         // Build request
         let request_body = OllamaRequest {
             model: self.config.model.clone(),
             messages: ollama_messages,
-            stream: self.config.stream,
-            system: system.map(|s| s.to_string()),
+            stream: true,
+            system: system_prompt,
             options: Some(OllamaOptions {
-                temperature: Some(0.7),
-                top_p: Some(0.9),
-                num_predict: Some(max_tokens as i32),
-                max_tokens: Some(max_tokens as i32),
+                temperature,
+                top_p,
+                top_k,
+                max_tokens,
+                stop,
+                num_predict: max_tokens,
             }),
         };
 
@@ -262,7 +351,10 @@ impl AIProvider for OllamaProvider {
 
         // Create stream from response bytes
         let byte_stream = response.bytes_stream();
-        
+
+        let model = self.config.model.clone();
+        let request_id = context.request_id.clone();
+
         let stream = async_stream::try_stream! {
             let mut buffer = String::new();
             let mut stream = Box::pin(byte_stream);
@@ -279,15 +371,36 @@ impl AIProvider for OllamaProvider {
                     if !line.is_empty() {
                         match serde_json::from_str::<OllamaResponse>(&line) {
                             Ok(ollama_response) => {
-                                if !ollama_response.response.is_empty() {
+                                // For streaming responses, use message.content
+                                if let Some(message) = &ollama_response.message {
+                                    if !message.content.is_empty() {
+                                        yield StreamChunk {
+                                            content: message.content.clone(),
+                                            is_final: ollama_response.done,
+                                            metadata: serde_json::json!({
+                                                "provider": "ollama",
+                                                "model": model,
+                                                "request_id": request_id,
+                                                "done": ollama_response.done,
+                                                "ollama_model": ollama_response.model,
+                                                "created_at": ollama_response.created_at,
+                                                "role": message.role,
+                                            }),
+                                        };
+                                    }
+                                }
+                                // For non-streaming responses, use response field
+                                else if !ollama_response.response.is_empty() {
                                     yield StreamChunk {
                                         content: ollama_response.response,
                                         is_final: ollama_response.done,
                                         metadata: serde_json::json!({
                                             "provider": "ollama",
-                                            "model": self.config.model,
-                                            "request_id": context.request_id,
+                                            "model": model,
+                                            "request_id": request_id,
                                             "done": ollama_response.done,
+                                            "ollama_model": ollama_response.model,
+                                            "created_at": ollama_response.created_at,
                                         }),
                                     };
                                 }
@@ -332,8 +445,18 @@ impl OllamaProviderFactory {
         Arc::new(OllamaProvider::new(config))
     }
 
+    pub fn create_ollama_with_key(model: String, api_key: String) -> Arc<dyn AIProvider> {
+        let config = crate::ollama_provider::OllamaConfig::new(model)
+            .api_key(Some(api_key));
+        crate::ollama_provider::OllamaProviderFactory::create_with_config(config)
+    }
+
     pub fn create_default(model: &str) -> Arc<dyn AIProvider> {
-        Arc::new(OllamaProvider::new(OllamaConfig::new(model.to_string())))
+        Arc::new(OllamaProvider::new(OllamaConfig::new(model.to_string()).api_key(None)))
+    }
+
+    pub fn create_with_config(config: OllamaConfig) -> Arc<dyn AIProvider> {
+        Arc::new(OllamaProvider::new(config))
     }
 
     pub async fn create_with_health_check(model: &str) -> Result<Arc<dyn AIProvider>, ProviderError> {
@@ -359,7 +482,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_ollama_config() {
+    fn test_ollama_config_builder() {
         let config = OllamaConfig::new("llama2")
             .base_url("http://localhost:11434".to_string())
             .timeout(Duration::from_secs(60))

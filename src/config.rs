@@ -29,6 +29,31 @@ pub struct OllamaConfig {
     pub pull_timeout_seconds: u64,
 }
 
+impl Default for OllamaConfig {
+    fn default() -> Self {
+        Self {
+            model: "llama2".to_string(),
+            base_url: "http://localhost:11434".to_string(),
+            timeout_seconds: 120,
+            stream: true,
+            available_models: vec![
+                "llama2".to_string(),
+                "llama2:7b".to_string(),
+                "llama2:13b".to_string(),
+                "mistral".to_string(),
+                "mistral:7b".to_string(),
+                "codellama".to_string(),
+                "codellama:7b".to_string(),
+                "vicuna".to_string(),
+                "vicuna:7b".to_string(),
+                "llama3:8b".to_string(),
+            ],
+            auto_pull_missing: true,
+            pull_timeout_seconds: 300,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerConfig {
     pub host: String,
@@ -104,7 +129,6 @@ pub struct DevelopmentConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub providers: HashMap<String, ProviderConfig>,
-    pub ollama: OllamaConfig,
     pub server: ServerConfig,
     pub rate_limiting: RateLimitConfig,
     pub plugins: PluginConfig,
@@ -119,26 +143,6 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             providers: HashMap::new(),
-            ollama: OllamaConfig {
-                model: "llama2".to_string(),
-                base_url: "http://localhost:11434".to_string(),
-                timeout_seconds: 120,
-                stream: true,
-                available_models: vec![
-                    "llama2".to_string(),
-                    "llama2:7b".to_string(),
-                    "llama2:13b".to_string(),
-                    "mistral".to_string(),
-                    "mistral:7b".to_string(),
-                    "codellama".to_string(),
-                    "codellama:7b".to_string(),
-                    "vicuna".to_string(),
-                    "vicuna:7b".to_string(),
-                    "llama3:8b".to_string(),
-                ],
-                auto_pull_missing: true,
-                pull_timeout_seconds: 300,
-            },
             server: ServerConfig {
                 host: "0.0.0.0".to_string(),
                 port: 3000,
@@ -210,6 +214,7 @@ impl Config {
     pub fn load_from_file<P: AsRef<Path>>(path: P) -> Result<Self, Box<dyn std::error::Error>> {
         let content = fs::read_to_string(path)?;
         let config: Config = toml::from_str(&content)?;
+        
         Ok(config)
     }
 
@@ -322,7 +327,6 @@ mod tests {
     #[test]
     fn test_default_config() {
         let config = Config::default();
-        assert_eq!(config.ollama.model, "llama2");
         assert_eq!(config.server.port, 3000);
         assert!(config.rate_limiting.enabled, true);
     }

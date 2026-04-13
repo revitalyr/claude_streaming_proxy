@@ -4,139 +4,30 @@
 //! using the trait-based architecture.
 
 use crate::traits::*;
-use async_trait::async_trait;
-use futures::{Stream, StreamExt};
-use std::pin::Pin;
 use std::sync::Arc;
-
-/// Claude AI provider implementation
-pub struct ClaudeProvider {
-    client: crate::claude_client::ClaudeClient,
-    metadata: ProviderMetadata,
-}
-
-impl ClaudeProvider {
-    pub fn new(api_key: String, model: String) -> Self {
-        let metadata = ProviderMetadata {
-            name: "Claude".to_string(),
-            model: model.clone(),
-            max_tokens: 4096,
-            supports_streaming: true,
-        };
-
-        Self {
-            client: crate::claude_client::ClaudeClient::new(api_key).with_model(model),
-            metadata,
-        }
-    }
-}
-
-#[async_trait]
-impl AIProvider for ClaudeProvider {
-    async fn stream_chat(
-        &self,
-        messages: &[Message],
-        context: &PluginContext,
-    ) -> Result<Pin<Box<dyn Stream<Item = std::result::Result<StreamChunk, ProviderError>> + Send + 'static>>, ProviderError> {
-        // Convert our Message type to the client's Message type
-        let client_messages: Vec<crate::claude_client::Message> = messages
-            .iter()
-            .map(|m| crate::claude_client::Message {
-                role: m.role.clone(),
-                content: m.content.clone(),
-            })
-            .collect();
-
-        let stream = self.client.clone().stream_chat(
-            client_messages,
-        );
-
-        let mapped_stream = stream.map(|result| match result {
-            Ok(text) => Ok(StreamChunk {
-                content: text,
-                is_final: false,
-                metadata: serde_json::json!({
-                    "provider": "claude",
-                    "model": self.metadata.model,
-                    "request_id": context.request_id,
-                }),
-            }),
-            Err(e) => Err(ProviderError::Api(e.to_string())),
-        });
-
-        Ok(Box::pin(mapped_stream))
-    }
-
-    fn capabilities(&self) -> Vec<String> {
-        vec![
-            "streaming".to_string(),
-            "system_messages".to_string(),
-            "rate_limiting".to_string(),
-        ]
-    }
-
-    fn metadata(&self) -> ProviderMetadata {
-        self.metadata.clone()
-    }
-}
-
-/// OpenAI provider implementation (placeholder)
-pub struct OpenAIProvider {
-    api_key: String,
-    metadata: ProviderMetadata,
-}
-
-impl OpenAIProvider {
-    pub fn new(api_key: String, model: String) -> Self {
-        let metadata = ProviderMetadata {
-            name: "OpenAI".to_string(),
-            model: model.clone(),
-            max_tokens: 4096,
-            supports_streaming: true,
-        };
-
-        Self { api_key, metadata }
-    }
-}
-
-#[async_trait]
-impl AIProvider for OpenAIProvider {
-    async fn stream_chat(
-        &self,
-        messages: &[Message],
-        context: &PluginContext,
-    ) -> Result<Pin<Box<dyn Stream<Item = std::result::Result<StreamChunk, ProviderError>> + Send + 'static>>, ProviderError> {
-        // Placeholder implementation
-        Err(ProviderError::Configuration("OpenAI provider not implemented".to_string()))
-    }
-
-    fn capabilities(&self) -> Vec<String> {
-        vec![
-            "streaming".to_string(),
-            "function_calling".to_string(),
-            "vision".to_string(),
-        ]
-    }
-
-    fn metadata(&self) -> ProviderMetadata {
-        self.metadata.clone()
-    }
-}
 
 /// Provider factory
 pub struct ProviderFactory;
 
 impl ProviderFactory {
     pub fn create_claude(api_key: String, model: String) -> Arc<dyn AIProvider> {
-        Arc::new(ClaudeProvider::new(api_key, model))
+        let config = crate::claude_provider::ClaudeConfig::new(api_key, model);
+        Arc::new(crate::claude_provider::ClaudeProvider::new(config))
     }
 
     pub fn create_openai(api_key: String, model: String) -> Arc<dyn AIProvider> {
-        Arc::new(OpenAIProvider::new(api_key, model))
+        let config = crate::openai_provider::OpenAIConfig::new(api_key, model);
+        Arc::new(crate::openai_provider::OpenAIProvider::new(config))
     }
 
     pub fn create_ollama(model: String) -> Arc<dyn AIProvider> {
         crate::ollama_provider::OllamaProviderFactory::create_default(&model)
+    }
+
+    pub fn create_ollama_with_key(model: String, api_key: String) -> Arc<dyn AIProvider> {
+        let config = crate::ollama_provider::OllamaConfig::new(model)
+            .api_key(Some(api_key));
+        crate::ollama_provider::OllamaProviderFactory::create_with_config(config)
     }
 
     pub async fn create_ollama_with_health_check(model: String) -> Result<Arc<dyn AIProvider>, ProviderError> {
@@ -159,7 +50,12 @@ impl ProviderFactory {
                     .unwrap_or("claude-sonnet-4-20250514")
                     .to_string();
 
-                Ok(Self::create_claude(api_key, model))
+                let proxy_url = config.get("proxy_url")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+
+                let claude_config = crate::claude_provider::ClaudeConfig::new(api_key, model).proxy_url(proxy_url);
+                Ok(Arc::new(crate::claude_provider::ClaudeProvider::new(claude_config)))
             }
             "openai" => {
                 let api_key = config.get("api_key")
@@ -172,7 +68,12 @@ impl ProviderFactory {
                     .unwrap_or("gpt-4")
                     .to_string();
 
-                Ok(Self::create_openai(api_key, model))
+                let proxy_url = config.get("proxy_url")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+
+                let openai_config = crate::openai_provider::OpenAIConfig::new(api_key, model).proxy_url(proxy_url);
+                Ok(Arc::new(crate::openai_provider::OpenAIProvider::new(openai_config)))
             }
             "ollama" => {
                 let model = config.get("model")
@@ -185,8 +86,13 @@ impl ProviderFactory {
                     .unwrap_or("http://localhost:11434")
                     .to_string();
 
+                let proxy_url = config.get("proxy_url")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+
                 let ollama_config = crate::ollama_provider::OllamaConfig::new(model)
-                    .base_url(base_url);
+                    .base_url(base_url)
+                    .proxy_url(proxy_url);
 
                 Ok(Arc::new(crate::ollama_provider::OllamaProvider::new(ollama_config)))
             }
@@ -237,7 +143,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_claude_provider() {
-        let provider = ClaudeProvider::new(
+        let provider = crate::claude_provider::ClaudeProvider::new(
             "test-key".to_string(),
             "claude-sonnet-4-20250514".to_string(),
         );

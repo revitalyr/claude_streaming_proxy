@@ -21,9 +21,10 @@ base_url = "https://api.openai.com/v1"
 
 [providers.ollama]
 # Ollama Local AI Configuration
-model = "llama2"
-base_url = "http://localhost:11434"
+model = "qwen2.5-coder:7b"
+base_url = "http://192.168.100.19:11434"
 timeout_seconds = 120
+max_tokens = 4096
 stream = true
 
 # Available models (comma-separated)

@@ -7,7 +7,6 @@ use async_trait::async_trait;
 use futures::Stream;
 use serde::{Deserialize, Serialize};
 use std::pin::Pin;
-use std::sync::Arc;
 
 /// Core message structure
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,17 +41,15 @@ pub struct PluginContext {
     pub metadata: serde_json::Value,
 }
 
-/// Trait for AI providers (Claude, OpenAI, etc.)
+/// Trait for AI providers (Claude, OpenAI, Ollama, etc.)
 #[async_trait]
-pub trait AIProvider: Send + Sync {
+pub trait AIProvider: Send + Sync + std::fmt::Debug {
     /// Stream chat completion
-    async fn stream_chat<'life0>(
+    async fn stream_chat(
         &self,
         messages: &[Message],
-        system: Option<&str>,
-        max_tokens: u32,
-        context: &'life0 PluginContext,
-    ) -> Result<Pin<Box<dyn Stream<Item = std::result::Result<StreamChunk, ProviderError>> + Send + 'life0>>, ProviderError>;
+        context: &PluginContext,
+    ) -> Result<Pin<Box<dyn Stream<Item = std::result::Result<StreamChunk, ProviderError>> + Send + 'static>>, ProviderError>;
 
     /// Get provider capabilities
     fn capabilities(&self) -> Vec<String>;

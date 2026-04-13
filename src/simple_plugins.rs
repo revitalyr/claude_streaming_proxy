@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 /// Simple plugin manager
 pub struct SimplePluginManager {
-    plugins: HashMap<String, Box<dyn MessagePlugin>>,
+    pub plugins: HashMap<String, Box<dyn MessagePlugin>>,
 }
 
 impl SimplePluginManager {
@@ -20,14 +20,13 @@ impl SimplePluginManager {
     }
 
     pub async fn load_plugin(&mut self, plugin_path: &str) -> Result<(), PluginError> {
-        let mut plugin: Box<dyn Plugin> = match plugin_path {
+        let plugin: Box<dyn MessagePlugin> = match plugin_path {
             "rust_optimizer" => Box::new(RustOptimizerPlugin::new()),
             "cpp_analyzer" => Box::new(CppAnalyzerPlugin::new()),
             _ => return Err(PluginError::NotFound(plugin_path.to_string())),
         };
         
-        // Initialize the plugin using the Plugin trait
-        plugin.initialize(serde_json::json!({}))?;
+        // Plugin is already initialized in its constructor
         
         let name = plugin.metadata().name.clone();
         self.plugins.insert(name, plugin);
@@ -50,7 +49,7 @@ impl SimplePluginManager {
     pub async fn process_messages(
         &self,
         messages: Vec<Message>,
-        _context: &PluginContext,
+        context: &PluginContext,
     ) -> Result<Vec<Message>, PluginError> {
         let mut processed = messages;
         

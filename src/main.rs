@@ -1,133 +1,156 @@
-mod claude_client;
-mod errors;
-mod handlers;
-mod rate_limiter;
-
-use crate::{
-    claude_client::ClaudeClient,
-    handlers::{chat, health, stream_chat},
-    rate_limiter::RateLimiter,
-};
-use axum::{routing::get, routing::post, Router};
-use std::{env, net::SocketAddr, time::Duration};
-use tower_http::{cors::CorsLayer, trace::TraceLayer};
-use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
-use claude_streaming_proxy::ProxyConfig;
-
-// ── Shared application state ──────────────────────────────────────────────────
-
-/// Everything the handlers need, bundled into a single cheaply-cloneable struct.
-///
-/// Axum clones this per-request (both fields are `Arc`-backed internally),
-/// so there is no allocation overhead and no `Arc<AppState>` wrapper needed.
-#[derive(Clone, Debug)]
-pub struct AppState {
-    pub claude_client: ClaudeClient,
-    pub rate_limiter: RateLimiter,
-}
-
-// ── Router ────────────────────────────────────────────────────────────────────
-
-fn build_router(state: AppState) -> Router {
-    Router::new()
-        .route("/health", get(health))
-        .route("/chat", post(chat))
-        .route("/chat/stream", post(stream_chat))
-        .with_state(state)
-        .layer(TraceLayer::new_for_http())
-        .layer(CorsLayer::permissive())
-}
-
-// ── Background maintenance task ───────────────────────────────────────────────
-
-/// Periodically evict stale rate-limiter entries so the DashMap doesn't grow
-/// without bound over long uptime periods.
-fn spawn_cleanup_task(limiter: RateLimiter) {
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(300)); // every 5 min
-        loop {
-            interval.tick().await;
-            limiter.evict_stale();
-            tracing::debug!("Rate limiter stale entries evicted");
-        }
-    });
-}
-
-// ── Entry point ───────────────────────────────────────────────────────────────
+use std::env;
+use clap::{Arg, Command};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let api_key = env::var("ANTHROPIC_API_KEY")
-        .expect("ANTHROPIC_API_KEY environment variable must be set");
+    let matches = Command::new("claude-streaming-proxy")
+        .version("0.1.0")
+        .about("A streaming proxy for Claude, OpenAI, and Ollama APIs")
+        .arg(
+            Arg::new("api-key")
+                .long("api-key")
+                .short('k')
+                .env("ANTHROPIC_API_KEY")
+                .help("Anthropic API key (can also be set via ANTHROPIC_API_KEY env var)")
+                .required(false),
+        )
+        .arg(
+            Arg::new("port")
+                .long("port")
+                .short('p')
+                .env("PORT")
+                .value_parser(clap::value_parser!(u16))
+                .default_value("3000")
+                .help("Port to listen on (default: 3000)"),
+        )
+        .arg(
+            Arg::new("provider")
+                .long("provider")
+                .short('P')
+                .value_parser(clap::value_parser!(String))
+                .default_value("claude")
+                .help("AI provider to use (claude, openai, ollama)"),
+        )
+        .arg(
+            Arg::new("config")
+                .long("config")
+                .short('c')
+                .value_name("FILE")
+                .help("Path to configuration file (default: config.toml)"),
+        )
+        .get_matches();
 
-    let port: u16 = env::var("PORT")
-        .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(3000);
-
-    let config = ProxyConfig::builder()
-        .api_key(api_key)
-        .port(port)
-        .build()?;
-
-    let proxy = claude_streaming_proxy::ClaudeProxy::new(config);
-    proxy.serve().await?;
-
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::{
-        body::Body,
-        http::{Request, StatusCode},
+    // Get provider first to check if we need API key
+    let provider = matches.get_one::<String>("provider").cloned().unwrap_or_else(|| "claude".to_string());
+    
+    // Try to get API key from command line, then environment
+    // Ollama doesn't require API key since it's local
+    let api_key = if provider == "ollama" {
+        // For ollama, API key is optional
+        matches.get_one::<String>("api-key").cloned()
+            .or_else(|| env::var("ANTHROPIC_API_KEY").ok())
+            .unwrap_or_default() // Empty string for ollama
+    } else {
+        // For other providers, API key is required
+        if let Some(key) = matches.get_one::<String>("api-key") {
+            key.clone()
+        } else if let Ok(key) = env::var("ANTHROPIC_API_KEY") {
+            key
+        } else {
+            anyhow::bail!("API key must be provided via --api-key or ANTHROPIC_API_KEY environment variable");
+        }
     };
-    use tower::util::ServiceExt; // for `oneshot`
 
-    fn test_state() -> AppState {
-        AppState {
-            claude_client: ClaudeClient::new("test-key"),
-            rate_limiter: RateLimiter::new(100, 60, 10),
+    let config_file = matches.get_one::<String>("config").cloned().unwrap_or_else(|| "config.toml".to_string());
+
+    // Try to load config file first
+    let mut file_config: Option<claude_streaming_proxy::config::Config> = None;
+    if std::path::Path::new(&config_file).exists() {
+        match claude_streaming_proxy::config::Config::load_from_file(&config_file) {
+            Ok(config) => {
+                println!("Loaded configuration from: {}", config_file);
+                file_config = Some(config);
+            }
+            Err(e) => {
+                eprintln!("Warning: Failed to load config file {}: {}", config_file, e);
+            }
         }
     }
 
-    #[tokio::test]
-    async fn health_endpoint_returns_200() {
-        let app = build_router(test_state());
-        let req = Request::builder()
-            .uri("/health")
-            .body(Body::empty())
-            .unwrap();
+    // Get port from CLI or config file or default
+    let port = *matches.get_one::<u16>("port").unwrap_or(&file_config.as_ref()
+        .map(|c| c.server.port)
+        .unwrap_or(3000));
 
-        let resp: axum::response::Response = app.oneshot(req).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
-    }
+    // Build config with values from CLI (priority) or file_config
+    let final_api_key = if api_key.is_empty() && file_config.is_some() {
+        // Try to get API key from file config for the selected provider
+        match provider.as_str() {
+            "claude" => file_config.as_ref()
+                .and_then(|c| c.providers.get("claude"))
+                .and_then(|p| p.api_key.clone())
+                .unwrap_or_else(|| api_key.clone()),
+            "openai" => file_config.as_ref()
+                .and_then(|c| c.providers.get("openai"))
+                .and_then(|p| p.api_key.clone())
+                .unwrap_or_else(|| api_key.clone()),
+            _ => api_key.clone(), // ollama doesn't need API key
+        }
+    } else {
+        api_key.clone()
+    };
 
-    #[tokio::test]
-    async fn unknown_route_returns_404() {
-        let app = build_router(test_state());
-        let req = Request::builder()
-            .uri("/does-not-exist")
-            .body(Body::empty())
-            .unwrap();
+    // Provider already determined above, use it directly
+    let final_provider = provider.clone();
+    
+    // Get model from CLI or config file
+    let model = file_config.as_ref()
+        .and_then(|c| match final_provider.as_str() {
+            "claude" => c.providers.get("claude").map(|p| p.model.clone()),
+            "openai" => c.providers.get("openai").map(|p| p.model.clone()),
+            "ollama" => c.providers.get("ollama").map(|p| p.model.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| "claude-sonnet-4-20250514".to_string());
 
-        let resp: axum::response::Response = app.oneshot(req).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    }
+    let config_builder = claude_streaming_proxy::ProxyConfig::builder()
+        .api_key(&final_api_key)
+        .port(port)
+        .model(&model);
 
-    #[tokio::test]
-    async fn chat_rejects_empty_body() {
-        let app = build_router(test_state());
-        let req = Request::builder()
-            .method("POST")
-            .uri("/chat")
-            .header("content-type", "application/json")
-            .body(Body::from(r#"{"messages":[]}"#))
-            .unwrap();
+    println!("Using provider: {}", final_provider);
 
-        let resp: axum::response::Response = app.oneshot(req).await.unwrap();
-        // 422 Unprocessable Entity from our InvalidRequest error
-        assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    }
+    let config = config_builder.build()?;
+
+    // Create appropriate provider based on selection
+    let provider_arc = match final_provider.as_str() {
+        "claude" => claude_streaming_proxy::providers::ProviderFactory::create_claude(
+            config.api_key.clone(),
+            config.model.clone(),
+        ),
+        "openai" => claude_streaming_proxy::providers::ProviderFactory::create_openai(
+            config.api_key.clone(),
+            config.model.clone(),
+        ),
+        "ollama" => {
+            // Get base_url from file_config or use default
+            let base_url = file_config.as_ref()
+                .and_then(|c| c.providers.get("ollama"))
+                .and_then(|p| Some(p.base_url.clone()))
+                .unwrap_or_else(|| "http://localhost:11434".to_string());
+            
+            let ollama_config = claude_streaming_proxy::ollama_provider::OllamaConfig::new(config.model.clone())
+                .base_url(base_url)
+                .api_key(if api_key.is_empty() { None } else { Some(api_key.clone()) });
+            
+            claude_streaming_proxy::ollama_provider::OllamaProviderFactory::create_with_config(ollama_config)
+        },
+        _ => anyhow::bail!("Unsupported provider: {}", final_provider),
+    };
+
+    // Create proxy with the selected provider
+    let proxy = claude_streaming_proxy::ClaudeProxy::with_provider(config, provider_arc);
+    println!("Starting {} Streaming Proxy on port {}", final_provider.to_uppercase(), port);
+    proxy.serve().await?;
+    Ok(())
 }

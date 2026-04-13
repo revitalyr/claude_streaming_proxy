@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>claude-streaming-proxy Documentation</title>
+    <style>
+        :root {
+            --primary: #667eea;
+            --secondary: #764ba2;
+            --success: #28a745;
+            --warning: #ffc107;
+            --danger: #dc3545;
+            --aux: #6c757d;
+            --white: #ffffff;
+            --text-dark: #333;
+            --bg-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: var(--bg-gradient);
+            min-height: 100vh;
+            padding: 40px 20px;
+            color: var(--text-dark);
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1100px;
+            margin: 0 auto;
+            background: var(--white);
+            border-radius: 15px;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.2);
+            overflow: hidden;
+            animation: fadeIn 0.5s ease-in-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        header {
+            padding: 40px;
+            text-align: center;
+            background: #f8f9fa;
+            border-bottom: 1px solid #eee;
+        }
+
+        h1 {
+            font-size: 2.5rem;
+            background: var(--bg-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 10px;
+        }
+
+        .subtitle { color: var(--aux); font-size: 1.1rem; }
+
+        /* Navigation */
+        nav {
+            display: flex;
+            flex-wrap: wrap;
+            background: #fff;
+            padding: 10px 20px;
+            gap: 10px;
+            border-bottom: 1px solid #eee;
+            position: sticky;
+            top: 0;
+            z-index: 1100;
+        }
+
+        .nav-tab {
+            padding: 12px 20px;
+            cursor: pointer;
+            border-radius: 8px;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            border: 1px solid transparent;
+        }
+
+        .nav-tab:hover {
+            transform: translateY(-2px);
+            background: #f0f2f5;
+        }
+
+        .nav-tab.active {
+            background: var(--bg-gradient);
+            color: white;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        /* Content */
+        .content { padding: 40px; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; animation: fadeIn 0.4s ease; }
+
+        .feature-section {
+            margin-bottom: 30px;
+            padding: 20px;
+            border: 1px solid #eee;
+            border-radius: 10px;
+        }
+
+        .feature-section h3 { margin-bottom: 15px; color: var(--secondary); border-left: 4px solid var(--primary); padding-left: 10px; }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+
+        th { background: #f1f3f5; font-weight: 600; }
+        tr:nth-child(even) { background: #f8f9fa; }
+
+        /* Diagram Container */
+        .diagram-container {
+            position: relative;
+            border: 1px solid #eee;
+            border-radius: 10px;
+            background: #fafafa;
+            padding: 20px;
+            margin: 20px 0;
+            overflow: auto;
+            min-height: 400px;
+        }
+
+        .scale-controls {
+            position: sticky;
+            top: 10px;
+            right: 10px;
+            display: flex;
+            justify-content: flex-end;
+            gap: 5px;
+            z-index: 1000;
+            float: right;
+        }
+
+        .scale-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border: none;
+            background: var(--white);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            cursor: pointer;
+            font-size: 1.2rem;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.2s;
+        }
+
+        .scale-btn:hover { transform: scale(1.1); background: #f8f9fa; }
+        .scale-counter {
+            background: rgba(255,255,255,0.9);
+            padding: 5px 10px;
+            border-radius: 15px;
+            font-size: 0.8rem;
+            font-weight: bold;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+            display: flex;
+            align-items: center;
+        }
+
+        @media (max-width: 768px) {
+            nav { overflow-x: auto; flex-wrap: nowrap; }
+            .content { padding: 20px; }
+            h1 { font-size: 1.8rem; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>claude-streaming-proxy</h1>
+        <p class="subtitle">Production-grade async AI streaming proxy built with Rust</p>
+    </header>
+
+    <nav>
+        <div class="nav-tab active" data-target="overview">📊 Overview</div>
+        <div class="nav-tab" data-target="architecture">🏗️ Architecture</div>
+        <div class="nav-tab" data-target="api">🔄 API Flow</div>
+        <div class="nav-tab" data-target="security">🛡️ Security</div>
+        <div class="nav-tab" data-target="deploy">🚀 Deployment</div>
+    </nav>
+
+    <div class="content">
+        <!-- OVERVIEW -->
+        <div id="overview" class="tab-content active">
+            <div class="feature-section">
+                <h3>System Overview</h3>
+                <p>The proxy serves as a high-performance middleware between clients and multiple AI providers (Claude, OpenAI, Ollama). It handles the complexities of streaming SSE, rate limiting, and concurrency control.</p>
+                <div class="diagram-container" id="overview-container">
+                    <div class="scale-controls">
+                        <span class="scale-counter">100%</span>
+                        <button class="scale-btn" data-scale-delta="-0.1">−</button>
+                        <button class="scale-btn" data-scale-delta="0.1">+</button>
+                        <button class="scale-btn" data-reset-scale>⟲</button>
+                    </div>
+                    <div class="mermaid" id="overview-diagram">
+                        graph LR
+                            Client["Client Application"]
+                            Proxy["Claude Streaming Proxy"]
+                            Claude["Anthropic Claude API"]
+                            OpenAI["OpenAI API"]
+                            Ollama["Local Ollama"]
+
+                            Client -- "HTTPS / SSE" --> Proxy
+                            Proxy -- "Streaming" --> Claude
+                            Proxy -- "Streaming" --> OpenAI
+                            Proxy -- "Local I/O" --> Ollama
+
+                            style Proxy fill:#667eea,color:#fff,stroke:#333
+                            style Claude fill:#6c757d,color:#fff
+                            style OpenAI fill:#6c757d,color:#fff
+                            style Ollama fill:#28a745,color:#fff
+                    </div>
+                </div>
+            </div>
+            <div class="feature-section">
+                <h3>Key Features</h3>
+                <table>
+                    <thead><tr><th>Feature</th><th>Description</th></tr></thead>
+                    <tbody>
+                        <tr><td>Async Streaming</td><td>Zero-copy SSE delivery using Tokio and Axum.</td></tr>
+                        <tr><td>Multi-Provider</td><td>Support for Claude, OpenAI, and Local Ollama models.</td></tr>
+                        <tr><td>Rate Limiting</td><td>Per-client window-based limiting using DashMap.</td></tr>
+                        <tr><td>Concurrency</td><td>Global semaphore to bound in-flight requests.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ARCHITECTURE -->
+        <div id="architecture" class="tab-content">
+            <div class="feature-section">
+                <h3>Component Interaction</h3>
+                <div class="diagram-container" id="architecture-container">
+                    <div class="scale-controls">
+                        <span class="scale-counter">100%</span>
+                        <button class="scale-btn" data-scale-delta="-0.1">−</button>
+                        <button class="scale-btn" data-scale-delta="0.1">+</button>
+                        <button class="scale-btn" data-reset-scale>⟲</button>
+                    </div>
+                    <div class="mermaid" id="architecture-diagram">
+                        sequenceDiagram
+                            participant C as Client
+                            participant H as Handlers (Axum)
+                            participant RL as RateLimiter
+                            participant P as AIProvider Trait
+                            participant API as Upstream API
+
+                            C->>H: POST /chat/stream
+                            H->>RL: check(client_id)
+                            RL-->>H: Ok / Error
+                            H->>RL: acquire_global_permit()
+                            H->>P: stream_chat(messages, context)
+                            P->>API: HTTPS Request (stream=true)
+                            API-->>P: Byte Stream (SSE)
+                            P-->>H: Pin&lt;Box&lt;Stream&gt;&gt;
+                            H-->>C: SSE Events (Chunk by Chunk)
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- API -->
+        <div id="api" class="tab-content">
+            <div class="feature-section">
+                <h3>Request Processing Flow</h3>
+                <div class="diagram-container" id="api-container">
+                    <div class="scale-controls">
+                        <span class="scale-counter">100%</span>
+                        <button class="scale-btn" data-scale-delta="-0.1">−</button>
+                        <button class="scale-btn" data-scale-delta="0.1">+</button>
+                        <button class="scale-btn" data-reset-scale>⟲</button>
+                    </div>
+                    <div class="mermaid" id="api-diagram">
+                        flowchart TD
+                            Start([Client Request]) --> Valid{Validate Input}
+                            Valid -- No --> Err422[Return 422 Unprocessable]
+                            Valid -- Yes --> RL[Check Rate Limit]
+                            RL -- "Limit Exceeded" --> Err429[Return 429 Too Many Requests]
+                            RL -- "Allowed" --> Permit[Acquire Global Permit]
+                            Permit --> Provider[Select Provider Implementation]
+                            Provider --> Stream[Map Byte Stream to StreamChunk]
+                            Stream --> SSE[Format as Server-Sent Events]
+                            SSE --> Done([Done Signal])
+                            
+                            style Err422 fill:#dc3545,color:#fff
+                            style Err429 fill:#ffc107,color:#333
+                            style SSE fill:#28a745,color:#fff
+                    </div>
+                </div>
+            </div>
+            <div class="feature-section">
+                <h3>Endpoint Specifications</h3>
+                <table>
+                    <tr><th>Endpoint</th><th>Method</th><th>Description</th></tr>
+                    <tr><td><code>/chat/stream</code></td><td>POST</td><td>Streaming SSE response. Recommended for UI.</td></tr>
+                    <tr><td><code>/chat</code></td><td>POST</td><td>Blocking response. Collects full text.</td></tr>
+                    <tr><td><code>/health</code></td><td>GET</td><td>Simple liveness probe.</td></tr>
+                </table>
+            </div>
+        </div>
+
+        <!-- SECURITY -->
+        <div id="security" class="tab-content">
+            <div class="feature-section">
+                <h3>Security & Protection Flow</h3>
+                <div class="diagram-container" id="security-container">
+                    <div class="scale-controls">
+                        <span class="scale-counter">100%</span>
+                        <button class="scale-btn" data-scale-delta="-0.1">−</button>
+                        <button class="scale-btn" data-scale-delta="0.1">+</button>
+                        <button class="scale-btn" data-reset-scale>⟲</button>
+                    </div>
+                    <div class="mermaid" id="security-diagram">
+                        flowchart TD
+                            Req[Inbound Request] --> APIKey{Check API Key}
+                            APIKey -- "Missing/Invalid" --> Reject401[401 Unauthorized]
+                            APIKey -- "Valid" --> PerClient[DashMap Rate Limit]
+                            PerClient -- "Window Full" --> Reject429[429 Rate Limit]
+                            PerClient -- "OK" --> Concurrency[Global Semaphore]
+                            Concurrency -- "Full" --> Wait[Queue / 503 Overloaded]
+                            Concurrency -- "Permit OK" --> Execute[Execute AI Request]
+                            
+                            style APIKey fill:#667eea,color:#fff
+                            style Reject401 fill:#dc3545,color:#fff
+                            style Reject429 fill:#ffc107,color:#333
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- DEPLOY -->
+        <div id="deploy" class="tab-content">
+            <div class="feature-section">
+                <h3>Deployment Pipeline</h3>
+                <div class="diagram-container" id="deploy-container">
+                    <div class="scale-controls">
+                        <span class="scale-counter">100%</span>
+                        <button class="scale-btn" data-scale-delta="-0.1">−</button>
+                        <button class="scale-btn" data-scale-delta="0.1">+</button>
+                        <button class="scale-btn" data-reset-scale>⟲</button>
+                    </div>
+                    <div class="mermaid" id="deploy-diagram">
+                        flowchart TD
+                            Source[Source Code] --> Test[cargo test]
+                            Test --> Build[cargo build --release]
+                            Build --> Docker[Containerize]
+                            Docker --> Env[Config Environment Variables]
+                            Env --> Run[Axum Serve]
+                            
+                            subgraph EnvVars
+                            ANTHROPIC_API_KEY
+                            PORT
+                            MAX_CONCURRENT
+                            end
+                            
+                            style Build fill:#667eea,color:#fff
+                            style Run fill:#28a745,color:#fff
+                    </div>
+                </div>
+            </div>
+            <div class="feature-section">
+                <h3>Configuration Table</h3>
+                <table>
+                    <tr><th>Variable</th><th>Default</th><th>Description</th></tr>
+                    <tr><td><code>ANTHROPIC_API_KEY</code></td><td>-</td><td>Required for Claude access.</td></tr>
+                    <tr><td><code>PORT</code></td><td>3000</td><td>HTTP listener port.</td></tr>
+                    <tr><td><code>RUST_LOG</code></td><td>info</td><td>Logging level (error, warn, info, debug, trace).</td></tr>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.6.1/dist/mermaid.min.js"></script>
+<script src="mermaid-height-util.js"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', async () => {
+        // Initialize Mermaid
+        await mermaid.initialize({
+            startOnLoad: false,
+            theme: 'default',
+            themeVariables: {
+                primaryColor: '#667eea',
+                primaryTextColor: '#333',
+                lineColor: '#667eea',
+                secondaryColor: '#764ba2',
+                fontSize: '14px'
+            },
+            flowchart: { useMaxWidth: false, htmlLabels: true },
+            sequence: { useMaxWidth: false }
+        });
+
+        // Initialize logic
+        const adjuster = new MermaidHeightAdjuster();
+        adjuster.setupTabSwitching();
+        adjuster.setupScaleControls();
+
+        // Render first tab
+        setTimeout(() => {
+            const firstMermaid = document.querySelector('#overview .mermaid');
+            mermaid.run({ nodes: [firstMermaid] });
+        }, 100);
+    });
+</script>
+</body>
+</html>

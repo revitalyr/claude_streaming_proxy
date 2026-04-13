@@ -60,3 +60,6 @@ uuid = { version = "1.0", features = ["v4"] }
 
 # Configuration file support
 toml = "0.8"
+
+# Command line argument parsing
+clap = { version = "4.0", features = ["derive", "env"] }

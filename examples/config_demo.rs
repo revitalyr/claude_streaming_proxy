@@ -3,8 +3,7 @@
 //! This example demonstrates how to use the configuration system
 //! for loading provider settings from config files and environment.
 
-use claude_streaming_proxy::config::{Config, ProviderConfig};
-use std::error::Error;
+use claude_streaming_proxy::config::Config;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("=== Configuration Demo ===");

@@ -29,13 +29,14 @@
 //! }
 //! ```
 
-pub mod claude_client;
 pub mod config;
-pub mod errors;
 pub mod handlers;
+pub mod errors;
 pub mod rate_limiter;
 pub mod traits;
 // pub mod plugins;  // Temporarily disabled due to compilation issues
+pub mod claude_provider;
+pub mod openai_provider;
 pub mod providers;
 // pub mod ffi;  // Temporarily disabled due to compilation issues
 // pub mod enhanced_proxy;  // Temporarily disabled due to compilation issues
@@ -43,16 +44,17 @@ pub mod simple_plugins;
 pub mod ollama_provider;
 
 use crate::{
-    claude_client::ClaudeClient,
     handlers::{chat, health, stream_chat},
 };
 use axum::{routing::get, routing::post, Router};
 use std::net::SocketAddr;
+use std::sync::Arc;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
+use crate::traits::AIProvider;
 
 /// Re-export main types for convenience
-pub use crate::claude_client::Message;
+pub use crate::traits::Message;
 pub use crate::errors::{AppError, Result};
 pub use crate::rate_limiter::RateLimiter;
 
@@ -125,7 +127,7 @@ impl ProxyConfigBuilder {
 /// Shared application state
 #[derive(Clone, Debug)]
 pub struct AppState {
-    pub claude_client: ClaudeClient,
+    pub provider: std::sync::Arc<dyn crate::traits::AIProvider>,
     pub rate_limiter: RateLimiter,
 }
 
@@ -133,12 +135,18 @@ pub struct AppState {
 #[derive(Debug, Clone)]
 pub struct ClaudeProxy {
     config: ProxyConfig,
+    provider: Option<Arc<dyn AIProvider>>,
 }
 
 impl ClaudeProxy {
     /// Create a new proxy with the given configuration
     pub fn new(config: ProxyConfig) -> Self {
-        Self { config }
+        Self { config, provider: None }
+    }
+
+    /// Create a new proxy with the given configuration and provider
+    pub fn with_provider(config: ProxyConfig, provider: Arc<dyn AIProvider>) -> Self {
+        Self { config, provider: Some(provider) }
     }
 
     /// Get the router for embedding in existing applications
@@ -149,9 +157,16 @@ impl ClaudeProxy {
             self.config.max_concurrent_requests,
         );
 
+        // Use stored provider if available, otherwise create default Claude provider
+        let provider = self.provider.clone().unwrap_or_else(|| {
+            crate::providers::ProviderFactory::create_claude(
+                self.config.api_key.clone(),
+                self.config.model.clone(),
+            )
+        });
+
         let state = AppState {
-            claude_client: ClaudeClient::new(&self.config.api_key)
-                .with_model(&self.config.model),
+            provider,
             rate_limiter,
         };
 
@@ -182,17 +197,13 @@ impl ClaudeProxy {
 
         Ok(())
     }
-
-    /// Create a new proxy client for direct usage
-    pub fn client(&self) -> ClaudeClient {
-        ClaudeClient::new(&self.config.api_key)
-            .with_model(&self.config.model)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::providers::ProviderFactory;
+    use crate::traits::AIProvider;
 
     #[test]
     fn test_proxy_config_builder() {
@@ -229,5 +240,28 @@ mod tests {
     fn test_proxy_config_builder_missing_api_key() {
         let result = ProxyConfig::builder().build();
         assert!(result.is_err());
+    }
+
+    // Helper function to create a test AppState
+    fn test_app_state() -> AppState {
+        let provider = ProviderFactory::create_claude("test-key".to_string(), "test-model".to_string());
+        let rate_limiter = RateLimiter::new(100, 60, 10);
+        AppState { provider, rate_limiter }
+    }
+
+    #[tokio::test]
+    async fn health_endpoint_returns_200() {
+        let app = ClaudeProxy::new(ProxyConfig::builder().api_key("test").build().unwrap()).router();
+        let req = Request::builder().uri("/health").body(Body::empty()).unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn unknown_route_returns_404() {
+        let app = ClaudeProxy::new(ProxyConfig::builder().api_key("test").build().unwrap()).router();
+        let req = Request::builder().uri("/does-not-exist").body(Body::empty()).unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     }
 }
